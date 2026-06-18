@@ -1,0 +1,702 @@
+{
+  "document": {
+    "title": "Vastani ERP — Software Requirements Specification",
+    "version": "2.0",
+    "date": "2026-06-18",
+    "company": "Vastani Chemicals & Paints Pvt Ltd",
+    "branches": ["Mumbai", "Gujarat"],
+    "prepared_by": "Claude (Anthropic)",
+    "status": "Draft for Review"
+  },
+
+  "users": {
+    "roles": [
+      {
+        "role_id": "OWNER",
+        "role_name": "Owner / Partner",
+        "count": 6,
+        "description": "Full access to all modules, all branches, all reports. Cannot be restricted.",
+        "examples": ["Rahul Vastani", "Suresh Vastani", "Kiran Vastani", "Deepak Mehta", "Nitin Vastani", "Pradeep Shah"],
+        "branch_scope": "configurable_per_owner",
+        "session_policy": "multiple_concurrent_allowed",
+        "auth_method": "user_select_plus_4digit_pin"
+      },
+      {
+        "role_id": "ACCOUNTS",
+        "role_name": "Accounts Executive",
+        "count": 2,
+        "description": "Upload files, update payment status, manage PDC, view assigned branch data.",
+        "examples": ["Meera Joshi (Mumbai)", "Rohit Gupta (Gujarat)"],
+        "branch_scope": "assigned_branch_only",
+        "session_policy": "single_session_per_user",
+        "auth_method": "user_select_plus_4digit_pin"
+      },
+      {
+        "role_id": "SALES",
+        "role_name": "Sales Executive / Cost Centre",
+        "count": "variable",
+        "description": "View and update only their assigned customers. Update follow-up remarks and next follow-up date.",
+        "branch_scope": "assigned_branch_only",
+        "session_policy": "single_session_per_user",
+        "auth_method": "user_select_plus_4digit_pin"
+      }
+    ],
+    "concurrent_users": {
+      "max_simultaneous": 10,
+      "conflict_resolution": "last_write_wins_with_timestamp",
+      "realtime_sync": true,
+      "activity_log": "all_actions_timestamped_per_user"
+    },
+    "user_management": {
+      "create_user": ["OWNER"],
+      "deactivate_user": ["OWNER"],
+      "reset_pin": ["OWNER"],
+      "view_activity_log": ["OWNER"],
+      "assign_branch": ["OWNER"],
+      "assign_customers_to_sales": ["OWNER", "ACCOUNTS"]
+    }
+  },
+
+  "permissions": {
+    "matrix": {
+      "dashboard_owner": { "OWNER": "full", "ACCOUNTS": "read_own_branch", "SALES": "none" },
+      "dashboard_sales": { "OWNER": "full", "ACCOUNTS": "read_own_branch", "SALES": "own_data_only" },
+      "dashboard_inventory": { "OWNER": "full", "ACCOUNTS": "full_own_branch", "SALES": "read_only" },
+      "upload_excel": { "OWNER": "all_branches", "ACCOUNTS": "own_branch_only", "SALES": "none" },
+      "upload_stock_pdf": { "OWNER": "all_branches", "ACCOUNTS": "own_branch_only", "SALES": "none" },
+      "receivables_view": { "OWNER": "all", "ACCOUNTS": "own_branch", "SALES": "assigned_customers_only" },
+      "receivables_update_status": { "OWNER": "all", "ACCOUNTS": "own_branch", "SALES": "assigned_customers_only" },
+      "receivables_update_remarks": { "OWNER": "all", "ACCOUNTS": "own_branch", "SALES": "assigned_customers_only" },
+      "payables_view": { "OWNER": "all", "ACCOUNTS": "own_branch", "SALES": "none" },
+      "payables_update": { "OWNER": "all", "ACCOUNTS": "own_branch", "SALES": "none" },
+      "pdc_view": { "OWNER": "all", "ACCOUNTS": "own_branch", "SALES": "none" },
+      "pdc_update": { "OWNER": "all", "ACCOUNTS": "own_branch", "SALES": "none" },
+      "team_dashboard": { "OWNER": "full", "ACCOUNTS": "own_branch_summary", "SALES": "own_stats_only" },
+      "export_reports": { "OWNER": "all", "ACCOUNTS": "own_branch", "SALES": "none" },
+      "user_management": { "OWNER": "full", "ACCOUNTS": "none", "SALES": "none" },
+      "credit_limit_override": { "OWNER": "full", "ACCOUNTS": "none", "SALES": "none" },
+      "cost_centre_reports": { "OWNER": "all_salespeople", "ACCOUNTS": "own_branch", "SALES": "own_only" },
+      "branch_comparison": { "OWNER": "full", "ACCOUNTS": "none", "SALES": "none" }
+    },
+    "branch_isolation": {
+      "rule": "Users assigned to a single branch cannot view or modify data from the other branch",
+      "exception": "Owners with branch_scope=both can toggle between Mumbai, Gujarat, or Combined view",
+      "enforcement": "server_side_filter_on_every_query"
+    }
+  },
+
+  "modules": [
+    {
+      "module_id": "M01",
+      "name": "Authentication & User Management",
+      "description": "User login, PIN management, session control, concurrent access",
+      "features": [
+        "User selection screen with role and branch display",
+        "4-digit PIN authentication",
+        "Session timeout after 30 minutes of inactivity",
+        "Multiple owner sessions allowed simultaneously",
+        "Online presence indicator showing active users",
+        "Full audit trail: login time, logout time, IP, device",
+        "Admin can reset any user PIN",
+        "Force logout capability for owners"
+      ]
+    },
+    {
+      "module_id": "M02",
+      "name": "File Upload & Data Ingestion",
+      "description": "Upload Tally Excel exports and daily stock PDFs",
+      "file_types": [
+        {
+          "type": "Sales Register Excel",
+          "format": "xlsx/xls",
+          "frequency": "weekly",
+          "auto_detect_columns": ["Invoice No", "Date", "Customer", "Product", "Qty", "Rate", "Amount", "GST", "Salesperson"],
+          "uploaded_by": ["OWNER", "ACCOUNTS"]
+        },
+        {
+          "type": "Purchase Register Excel",
+          "format": "xlsx/xls",
+          "frequency": "weekly",
+          "auto_detect_columns": ["Invoice No", "Date", "Supplier", "Product", "Qty", "Rate", "Amount", "GST"],
+          "uploaded_by": ["OWNER", "ACCOUNTS"]
+        },
+        {
+          "type": "Receivables Outstanding Excel",
+          "format": "xlsx/xls",
+          "frequency": "weekly",
+          "auto_detect_columns": ["Customer", "Invoice No", "Invoice Date", "Due Date", "Amount", "Overdue Days"],
+          "uploaded_by": ["OWNER", "ACCOUNTS"]
+        },
+        {
+          "type": "Payables Outstanding Excel",
+          "format": "xlsx/xls",
+          "frequency": "weekly",
+          "auto_detect_columns": ["Supplier", "Invoice No", "Invoice Date", "Due Date", "Amount"],
+          "uploaded_by": ["OWNER", "ACCOUNTS"]
+        },
+        {
+          "type": "Daily Stock PDF",
+          "format": "pdf",
+          "frequency": "daily (end of day)",
+          "auto_detect_columns": ["Product Name", "Lot No", "Quantity", "Unit", "Location", "Expiry Date"],
+          "uploaded_by": ["OWNER", "ACCOUNTS"],
+          "branch_specific": true,
+          "post_upload_actions": [
+            "Update inventory dashboard",
+            "Generate low-stock alerts",
+            "Generate expiry alerts",
+            "Generate dead-stock alerts",
+            "Notify all branch owners",
+            "Archive with date-time stamp"
+          ]
+        }
+      ],
+      "features": [
+        "Drag-and-drop upload interface",
+        "Column auto-detection and mapping",
+        "Preview before confirm",
+        "Duplicate upload detection (same file same day)",
+        "Historical archive of all uploads",
+        "Upload log with user, time, row count, error count",
+        "Rollback last upload (OWNER only)"
+      ]
+    },
+    {
+      "module_id": "M03",
+      "name": "Owner Dashboard",
+      "description": "High-level business KPIs across both branches",
+      "kpis": [
+        "Total Sales This Month (branch filter)",
+        "Total Purchases This Month",
+        "Gross Profit & Margin %",
+        "Receivables Outstanding",
+        "Payables Outstanding",
+        "Overdue Receivables",
+        "Collection Efficiency %",
+        "Net Cash Position",
+        "Average Credit Days"
+      ],
+      "charts": [
+        "Sales vs Purchase — monthly bar chart (6 months)",
+        "Branch-wise sales comparison (Mumbai vs Gujarat)",
+        "Customer ABC Distribution pie chart",
+        "Cash Flow Forecast (7 / 30 / 90 days)"
+      ],
+      "features": [
+        "Branch toggle: Mumbai / Gujarat / Combined",
+        "Live activity feed showing all user actions",
+        "Customer Risk Meter (Green/Yellow/Red)",
+        "ABC Customer Analysis (A=top 70%, B=next 20%, C=remaining)",
+        "Export full dashboard as PDF snapshot"
+      ]
+    },
+    {
+      "module_id": "M04",
+      "name": "Sales Dashboard with Cost Centres",
+      "description": "Sales analysis by salesperson, product, customer, region — filterable by cost centre",
+      "cost_centre_definition": "Each salesperson is a cost centre. All invoices are tagged with a salesperson code from the Tally upload.",
+      "salesperson_report_fields": [
+        "Salesperson Name",
+        "Branch",
+        "Total Sales Value (MTD / QTD / YTD)",
+        "Number of Invoices",
+        "Number of Customers Served",
+        "Average Order Value",
+        "Top 5 Customers",
+        "Top 5 Products Sold",
+        "Collections Made (linked to receivables)",
+        "Outstanding against their customers",
+        "Overdue against their customers",
+        "Target vs Achievement %",
+        "Month-on-Month Growth"
+      ],
+      "charts": [
+        "Sales trend by salesperson (line chart)",
+        "Salesperson performance bar chart (ranked)",
+        "Product-wise revenue per salesperson",
+        "Customer-wise revenue per salesperson",
+        "Sales by region / city",
+        "Sales vs target gauge per salesperson"
+      ],
+      "filters": [
+        "By salesperson / cost centre",
+        "By branch (Mumbai / Gujarat / Both)",
+        "By date range",
+        "By product category",
+        "By customer segment (A/B/C)"
+      ],
+      "features": [
+        "Salesperson leaderboard with rank",
+        "Drill-down: click salesperson → see all their invoices",
+        "Product profitability per salesperson (margin contribution)",
+        "Dead stock linked to salesperson's territory",
+        "Export salesperson-wise PDF report"
+      ]
+    },
+    {
+      "module_id": "M05",
+      "name": "Purchase Dashboard",
+      "description": "Purchase trends, supplier analysis, cost tracking",
+      "charts": [
+        "Purchase trend (monthly)",
+        "Purchase by supplier (top 10)",
+        "Purchase by product category",
+        "Month-on-month comparison",
+        "Average purchase cost trend per product"
+      ]
+    },
+    {
+      "module_id": "M06",
+      "name": "Receivables Follow-up CRM",
+      "description": "Customer outstanding tracking with follow-up workflow",
+      "table_columns": [
+        "Customer Name", "Branch", "Outstanding Amount", "Credit Limit", "Available Limit",
+        "Credit Days", "Due Date", "Overdue Days", "Contact Person", "Phone", "Email",
+        "Assigned Salesperson", "Last Follow-up Date", "Next Follow-up Date",
+        "Status", "Remarks", "Segment (A/B/C)", "Risk (Green/Yellow/Red)"
+      ],
+      "status_options": [
+        "Not Contacted", "Called", "Payment Promised",
+        "Part Payment Received", "Payment Received", "Dispute", "Escalated"
+      ],
+      "overdue_color_coding": {
+        "0 days": "Green (Current)",
+        "1-30 days": "Yellow",
+        "31-60 days": "Orange",
+        "61-90 days": "Red",
+        "90+ days": "Dark Red"
+      },
+      "features": [
+        "One-click WhatsApp message template generation",
+        "Drill-down customer detail panel",
+        "Follow-up history log per customer",
+        "Bulk status update",
+        "Filter by overdue bucket, salesperson, branch, status",
+        "Credit limit utilisation bar",
+        "Linked to cost centre / salesperson"
+      ]
+    },
+    {
+      "module_id": "M07",
+      "name": "Payables Management",
+      "description": "Supplier outstanding with payment planning",
+      "table_columns": [
+        "Supplier Name", "Branch", "Outstanding", "Invoice Date", "Due Date",
+        "Overdue Days", "Priority", "Status", "Remarks", "Payment Planned Date"
+      ],
+      "features": [
+        "Overdue color coding (same as receivables)",
+        "Payment priority flags (High / Medium / Low)",
+        "Link to inventory: flag if supplier is on stock hold"
+      ]
+    },
+    {
+      "module_id": "M08",
+      "name": "PDC (Post-Dated Cheque) Tracker",
+      "description": "Track all post-dated cheques received from customers",
+      "table_columns": [
+        "Customer Name", "Branch", "Cheque No", "Bank Name",
+        "Due Date", "Amount", "Status", "Remarks"
+      ],
+      "status_options": ["Pending", "Deposited", "Cleared", "Returned", "Cancelled"],
+      "features": [
+        "Alert 3 days before cheque due date",
+        "Alert on returned cheque with reason",
+        "Link to customer receivables record",
+        "Bulk deposit marking",
+        "Branch-wise PDC summary"
+      ]
+    },
+    {
+      "module_id": "M09",
+      "name": "Inventory Management",
+      "description": "Complete stock management with daily PDF upload, multi-branch view, expiry tracking, and AI insights",
+      "sub_modules": [
+        {
+          "name": "Inventory Dashboard",
+          "kpis": [
+            "Total SKUs", "Total Inventory Value (at cost)", "Mumbai Stock Value",
+            "Gujarat Stock Value", "Low Stock SKUs", "Out-of-Stock SKUs",
+            "Near-Expiry SKUs (< 6 months)", "Dead Stock SKUs (>30 days no sale)",
+            "Capital Locked in Dead Stock"
+          ],
+          "charts": [
+            "Mumbai vs Gujarat stock comparison (horizontal bar per SKU)",
+            "Category-wise inventory value (pie)",
+            "Dead stock trend (SKUs going idle over time)",
+            "Expiry timeline (SKUs expiring in next 3/6/12 months)"
+          ]
+        },
+        {
+          "name": "Stock Table",
+          "columns": [
+            "Product Name", "Category", "Unit", "Lot No", "Mfg Date", "Expiry Date",
+            "Mumbai Qty", "Mumbai Location", "Gujarat Qty", "Gujarat Location",
+            "Total Qty", "Reorder Level", "Stock Status", "MRP", "Cost Price",
+            "Margin %", "Last Sold (days ago)", "6-Month Sales Trend"
+          ],
+          "filters": ["Category", "Status (Low/Healthy/Dead)", "Branch", "Near Expiry", "Dead Stock", "Search by name"]
+        },
+        {
+          "name": "Daily Stock PDF Upload",
+          "workflow": [
+            "Accounts uploads end-of-day PDF for their branch",
+            "System auto-reads product names, quantities, lot numbers",
+            "Dashboard updates immediately",
+            "Alerts generated for low stock, expiry, dead stock",
+            "All 6 owners notified of critical alerts",
+            "Snapshot archived with date, time, uploader"
+          ],
+          "pdf_format_requirements": [
+            "Product Name column required",
+            "Quantity column required",
+            "Lot No recommended",
+            "Expiry Date recommended for expiry tracking",
+            "Location column optional"
+          ]
+        },
+        {
+          "name": "Stock Alerts Engine",
+          "alert_types": [
+            { "type": "Low Stock", "trigger": "Qty <= Reorder Level", "severity": "Warning" },
+            { "type": "Out of Stock", "trigger": "Qty = 0", "severity": "Critical" },
+            { "type": "Near Expiry", "trigger": "Expiry date < 6 months away", "severity": "Warning" },
+            { "type": "Expiry Imminent", "trigger": "Expiry date < 1 month away", "severity": "Critical" },
+            { "type": "Dead Stock", "trigger": "No sale in 30 days", "severity": "Info" },
+            { "type": "Dead Stock Critical", "trigger": "No sale in 60+ days", "severity": "Warning" },
+            { "type": "Branch Imbalance", "trigger": "One branch has >3x qty of the other", "severity": "Info" },
+            { "type": "Reorder Suggested", "trigger": "Qty < Reorder Level for both branches", "severity": "Action Required" }
+          ]
+        },
+        {
+          "name": "Inter-Branch Stock Transfer",
+          "features": [
+            "Suggest transfer when one branch is low and other has surplus",
+            "Create transfer request (Mumbai→Gujarat or vice versa)",
+            "Approval required from OWNER",
+            "Update both branch stock counts on approval",
+            "Log transfer with date, qty, approved by"
+          ]
+        },
+        {
+          "name": "Inventory AI Insights",
+          "insight_types": [
+            "Which SKUs need immediate reorder",
+            "Dead stock clearance recommendations",
+            "Branch imbalance and transfer suggestions",
+            "Highest margin products to prioritise",
+            "Supplier dependency risk (single-source SKUs)",
+            "Capital locked in slow-moving stock",
+            "Seasonal demand patterns",
+            "Expiry-based clearance priority list"
+          ]
+        }
+      ]
+    },
+    {
+      "module_id": "M10",
+      "name": "Team Follow-up Tracker",
+      "description": "Track salesperson performance on collections and follow-ups",
+      "metrics_per_salesperson": [
+        "Calls made this week/month",
+        "Pending follow-ups",
+        "Payments collected (INR)",
+        "Collection target %",
+        "Overdue accounts handled",
+        "Average days to close",
+        "Customer satisfaction (promised vs received)"
+      ],
+      "features": [
+        "Leaderboard with rank and medal icons",
+        "Branch-wise team comparison",
+        "Follow-up overdue alerts (salesperson hasn't followed up past next_followup_date)",
+        "Linked to cost centre for revenue attribution"
+      ]
+    },
+    {
+      "module_id": "M11",
+      "name": "Notifications & Alerts Center",
+      "description": "Centralised in-app notifications with priority levels",
+      "notification_types": [
+        "Follow-up due today",
+        "Customer overdue > 30 / 60 / 90 days",
+        "Payment promised but not received (3 days past promise date)",
+        "Cheque due for deposit",
+        "Cheque returned",
+        "Inventory low stock",
+        "Inventory near expiry",
+        "Dead stock alert",
+        "Supplier payment overdue",
+        "Credit limit breach (customer order exceeds limit)",
+        "Daily stock PDF not uploaded by 8pm"
+      ],
+      "delivery": ["In-app notification badge", "WhatsApp message template (manual send)"],
+      "future_scope": ["WhatsApp Business API auto-send", "Email digest"]
+    },
+    {
+      "module_id": "M12",
+      "name": "Global Search",
+      "search_across": [
+        "Customer name / GST number",
+        "Supplier name",
+        "Product name / Lot number",
+        "Invoice number",
+        "Salesperson name",
+        "Cheque number"
+      ]
+    },
+    {
+      "module_id": "M13",
+      "name": "Exports & Reports",
+      "export_formats": ["PDF", "Excel (xlsx)", "CSV"],
+      "report_types": [
+        "Owner Summary Report (all KPIs, 1 page)",
+        "Branch-wise P&L Summary",
+        "Salesperson / Cost Centre Report",
+        "Customer Outstanding Statement",
+        "Supplier Outstanding Statement",
+        "Inventory Status Report",
+        "Dead Stock Report",
+        "Expiry Report",
+        "PDC Status Report",
+        "Follow-up Activity Report",
+        "Collection Efficiency Report",
+        "ABC Customer Analysis"
+      ],
+      "access": { "OWNER": "all reports", "ACCOUNTS": "own branch reports", "SALES": "own cost centre report only" }
+    },
+    {
+      "module_id": "M14",
+      "name": "Audit Trail",
+      "description": "Immutable log of every action in the system",
+      "tracked_events": [
+        "File uploads (who, when, file name, rows)",
+        "Status changes on customers/suppliers",
+        "Remarks added or edited",
+        "PDC status changes",
+        "Inventory count updates",
+        "User login/logout",
+        "Report exports",
+        "Credit limit changes",
+        "User creation/deactivation"
+      ],
+      "fields_per_log": ["user_id", "user_name", "role", "branch", "action", "entity_type", "entity_id", "old_value", "new_value", "timestamp", "ip_address"],
+      "retention": "unlimited",
+      "access": "OWNER only"
+    }
+  ],
+
+  "reports": {
+    "salesperson_cost_centre_report": {
+      "description": "Detailed performance report per salesperson, usable as a cost centre P&L",
+      "sections": [
+        {
+          "section": "Sales Summary",
+          "fields": ["MTD Sales", "QTD Sales", "YTD Sales", "Invoice Count", "Avg Order Value", "MoM Growth %"]
+        },
+        {
+          "section": "Customer Portfolio",
+          "fields": ["Total Assigned Customers", "Active This Month", "New Customers Added", "Lost Customers (no order 90 days)", "Top 5 by Revenue", "Segment Distribution (A/B/C)"]
+        },
+        {
+          "section": "Collection Performance",
+          "fields": ["Amount Collected MTD", "Collection Target", "Achievement %", "Overdue Customers", "Oldest Overdue", "PDCs Managed"]
+        },
+        {
+          "section": "Product Performance",
+          "fields": ["Top 5 Products by Volume", "Top 5 Products by Value", "Products Not Sold (30+ days)", "Avg Margin on Sales"]
+        },
+        {
+          "section": "Activity Log",
+          "fields": ["Follow-ups Made", "Follow-ups Pending", "Status Updates", "Remarks Added"]
+        }
+      ],
+      "filters": ["Date range", "Branch", "Product category"],
+      "export": ["PDF", "Excel"]
+    },
+    "branch_comparison_report": {
+      "description": "Side-by-side Mumbai vs Gujarat performance",
+      "sections": ["Sales", "Purchases", "Receivables", "Payables", "Inventory", "Team Performance"],
+      "access": "OWNER only"
+    },
+    "daily_stock_report": {
+      "description": "Auto-generated after each PDF upload",
+      "sections": ["Current Stock by SKU", "Low Stock Alerts", "Expiry Alerts", "Dead Stock", "Branch Comparison", "Reorder Suggestions"],
+      "auto_distribute": "Notify all owners of critical items"
+    }
+  },
+
+  "workflows": [
+    {
+      "workflow_id": "WF01",
+      "name": "Daily Stock Upload Workflow",
+      "trigger": "Accounts uploads stock PDF",
+      "steps": [
+        "Accounts logs in and navigates to File Upload",
+        "Uploads end-of-day stock PDF for their branch",
+        "System parses PDF and extracts columns",
+        "System shows preview with row count and detected columns",
+        "Accounts confirms upload",
+        "System updates inventory dashboard",
+        "System runs alert engine (low stock, expiry, dead stock)",
+        "Critical alerts sent as in-app notifications to all owners",
+        "Upload archived with timestamp and uploader name",
+        "Owners see updated inventory dashboard on next login or refresh"
+      ],
+      "validation": [
+        "Duplicate upload check (same branch, same date)",
+        "Minimum required columns present",
+        "No negative quantities",
+        "Product names matched to master list (fuzzy match)"
+      ]
+    },
+    {
+      "workflow_id": "WF02",
+      "name": "Customer Follow-up Workflow",
+      "trigger": "Salesperson opens receivables CRM",
+      "steps": [
+        "Salesperson sees only their assigned customers",
+        "Sorts by overdue days or next follow-up date",
+        "Opens customer, reviews outstanding and history",
+        "Makes call / sends WhatsApp",
+        "Updates status (Called / Payment Promised / etc.)",
+        "Adds remark with outcome",
+        "Sets next follow-up date",
+        "System logs action with timestamp in audit trail",
+        "If status = Payment Promised: system alerts owner after 3 days if not received",
+        "Owner can escalate from CRM"
+      ]
+    },
+    {
+      "workflow_id": "WF03",
+      "name": "Weekly Tally Excel Upload Workflow",
+      "trigger": "Accounts uploads weekly Excel files",
+      "steps": [
+        "Upload Sales Register, Purchase Register, Receivables, Payables",
+        "System detects column headers and maps to internal schema",
+        "Preview with sample rows shown for confirmation",
+        "On confirm: data saved, previous week archived",
+        "All dashboards refresh with new data",
+        "Salesperson field extracted and tagged to cost centre",
+        "Overdue accounts recalculated automatically"
+      ]
+    },
+    {
+      "workflow_id": "WF04",
+      "name": "PDC Management Workflow",
+      "trigger": "New cheque received from customer",
+      "steps": [
+        "Accounts adds PDC entry (customer, cheque no, bank, due date, amount)",
+        "System creates reminder 3 days before due date",
+        "On due date: alerts owner and accounts",
+        "Accounts marks as Deposited",
+        "On clearing: mark as Cleared, update receivables accordingly",
+        "If returned: mark as Returned, alert owner, create urgent follow-up task",
+        "Returned cheques flag customer for credit risk review"
+      ]
+    },
+    {
+      "workflow_id": "WF05",
+      "name": "Inter-Branch Stock Transfer Workflow",
+      "trigger": "AI suggests or owner initiates stock transfer",
+      "steps": [
+        "System detects imbalance (e.g. Mumbai 80 units, Gujarat 5 units below reorder)",
+        "Suggests transfer of X units from Mumbai to Gujarat",
+        "Owner reviews and approves transfer request",
+        "Both branch stock counts updated",
+        "Transfer logged in audit trail",
+        "Inventory dashboard refreshes"
+      ]
+    },
+    {
+      "workflow_id": "WF06",
+      "name": "Credit Limit Breach Workflow",
+      "trigger": "Customer order would exceed available credit limit",
+      "steps": [
+        "When new sales data uploaded, system checks outstanding vs credit limit",
+        "If outstanding > credit limit: flag customer in CRM with red badge",
+        "Alert sent to OWNER",
+        "Salesperson assigned to customer notified",
+        "Owner can approve override or hold further supply"
+      ]
+    }
+  ],
+
+  "validations": {
+    "file_upload": [
+      { "rule": "File must be .xlsx, .xls, or .pdf", "action": "Reject with error message" },
+      { "rule": "File size must be < 20MB", "action": "Reject with error message" },
+      { "rule": "Required columns must be present", "action": "Show missing columns, allow manual mapping" },
+      { "rule": "Duplicate upload: same branch + same date + same file type", "action": "Warn user, require confirmation to overwrite" },
+      { "rule": "Negative quantities in stock", "action": "Flag rows, allow manual review before save" },
+      { "rule": "Amounts must be numeric", "action": "Skip invalid rows, show count of skipped rows" }
+    ],
+    "user_management": [
+      { "rule": "PIN must be exactly 4 digits", "action": "Reject non-numeric or wrong-length PINs" },
+      { "rule": "User role must be OWNER, ACCOUNTS, or SALES", "action": "Dropdown only, no free text" },
+      { "rule": "Branch must be assigned before saving user", "action": "Validation error on save" },
+      { "rule": "Cannot deactivate the last active OWNER", "action": "Block action with error" }
+    ],
+    "receivables": [
+      { "rule": "Follow-up date cannot be in the past when setting", "action": "Warning, allow override" },
+      { "rule": "Remarks field required when status changes to Dispute or Escalated", "action": "Force remarks entry" },
+      { "rule": "Status cannot revert from Payment Received to Not Contacted", "action": "Block, require OWNER approval" }
+    ],
+    "pdc": [
+      { "rule": "Cheque number must be unique per customer", "action": "Error if duplicate" },
+      { "rule": "Due date must be in future when adding", "action": "Warning if past date" },
+      { "rule": "Amount must be > 0", "action": "Reject" }
+    ],
+    "inventory": [
+      { "rule": "Reorder level must be > 0", "action": "Reject zero or negative" },
+      { "rule": "Expiry date must be after manufacturing date", "action": "Reject invalid dates" },
+      { "rule": "MRP must be > Cost Price", "action": "Warning (allow override for liquidation)" },
+      { "rule": "Lot number must be unique per product per batch", "action": "Warning if duplicate lot number" }
+    ],
+    "cost_centre": [
+      { "rule": "Every invoice must be tagged to a salesperson from the Tally upload", "action": "Flag untagged invoices, show count in upload summary" },
+      { "rule": "Salesperson name in Excel must match existing user or be a known alias", "action": "Show unmatched names, allow manual mapping" }
+    ]
+  },
+
+  "data_model": {
+    "entities": [
+      "users", "branches", "customers", "suppliers", "products",
+      "invoices_sales", "invoices_purchase", "receivables", "payables",
+      "pdc_entries", "follow_up_log", "inventory_snapshots", "stock_transfers",
+      "upload_history", "notifications", "audit_log", "cost_centres"
+    ],
+    "key_relationships": [
+      "invoice → customer → salesperson (cost_centre)",
+      "receivable → customer → invoice",
+      "inventory_snapshot → product → branch",
+      "follow_up_log → customer → user",
+      "pdc → customer → receivable"
+    ],
+    "recommended_stack": {
+      "database": "PostgreSQL",
+      "orm": "Prisma",
+      "backend": "Next.js API Routes or Node.js Express",
+      "frontend": "Next.js 15 + TypeScript + Tailwind CSS",
+      "file_storage": "AWS S3 or Cloudflare R2 (for uploaded PDFs and Excels)",
+      "pdf_parsing": "pdf-parse or pdfplumber (Python microservice)",
+      "excel_parsing": "SheetJS (xlsx)",
+      "auth": "NextAuth.js or custom PIN session",
+      "realtime": "Supabase Realtime or Pusher (for concurrent user sync)",
+      "deployment": "Vercel (frontend) + Railway or Render (database)",
+      "export": "jsPDF + SheetJS for client-side exports"
+    }
+  },
+
+  "future_scope": [
+    "WhatsApp Business API integration for automated payment reminders",
+    "Tally direct sync via Tally XML API (eliminate manual Excel uploads)",
+    "Mobile app (React Native) for sales team",
+    "GST return reconciliation module",
+    "Broker/Agent commission tracking",
+    "Customer credit scoring based on payment history",
+    "Demand forecasting using historical sales data",
+    "Multi-currency support (for imports)",
+    "Email digest reports (daily/weekly) to owners"
+  ]
+}
